@@ -21,6 +21,31 @@ To install, either:
 
 Each input node supports setting a default value and additional configuration options.
 
+### Workflow Static Validation
+
+ShellAgent export now runs a static validation pass before ComfyUI resolves or
+executes a workflow graph. The preflight check rejects malformed API prompts,
+missing or unknown `class_type` values, dangling node links, self-links,
+duplicate ShellAgent input/output names, invalid variable names, and graph
+cycles. This gives callers a deterministic JSON error report instead of letting
+invalid graphs fail late during execution.
+
+You can call the validation endpoint directly:
+
+```http
+POST /shellagent/validate_workflow
+Content-Type: application/json
+
+{"prompt": {"1": {"class_type": "ShellAgentPluginInputText", "inputs": {"input_name": "prompt_text"}}}}
+```
+
+Standalone verification:
+
+```bash
+python -m unittest tests.test_workflow_validator -v
+python -m py_compile workflow_validator.py custom_routes.py
+```
+
 ### Output Nodes
 
 - Save Image

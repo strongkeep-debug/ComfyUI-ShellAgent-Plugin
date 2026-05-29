@@ -34,6 +34,7 @@ import keyword
 import uuid
 
 from .dependency_checker import resolve_dependencies, inspect_repo_version
+from .workflow_validator import validate_workflow_prompt
 from folder_paths import base_path as BASE_PATH
 
 WORKFLOW_ROOT = "shellagent/comfy_workflow"
@@ -102,6 +103,20 @@ def schema_validator(prompt):
                 raise NotImplementedError("the validate is not implemented")
             schemas[mode][node_id] = schema
     return schemas
+
+
+def static_workflow_validation(prompt):
+    blacklist_path = os.path.join(os.path.dirname(__file__), "node_blacklist.json")
+    blacklisted_class_types = set()
+    if os.path.exists(blacklist_path):
+        with open(blacklist_path, encoding="utf-8") as blacklist_file:
+            blacklisted_class_types = set(json.load(blacklist_file).keys())
+
+    return validate_workflow_prompt(
+        prompt,
+        known_class_types=set(nodes.NODE_CLASS_MAPPINGS.keys()),
+        blacklisted_class_types=blacklisted_class_types,
+    )
             
                 
 @server.PromptServer.instance.routes.get("/shellagent/list_workflow") # data same as queue prompt, plus workflow_name
@@ -155,6 +170,16 @@ async def shellagent_export(request):
     return_dict = {}
     status = 200
     try:
+        validation_report = static_workflow_validation(prompt)
+        if not validation_report["valid"]:
+            return web.json_response(
+                {
+                    "success": False,
+                    "message": "Workflow validation failed before execution",
+                    "validation": validation_report,
+                },
+                status=400,
+            )
         schemas = schema_validator(prompt)
         # custom_node.json
         dependency_results = resolve_dependencies(prompt, custom_dependencies)
@@ -185,6 +210,7 @@ async def shellagent_export(request):
             "success": True,
             "dependencies": dependency_results["dependencies"],
             "warning_message": warning_message,
+            "validation": validation_report,
             "schemas": schemas
         }
     except Exception as e:
@@ -195,6 +221,20 @@ async def shellagent_export(request):
             "message": str(e),
         }
     return web.json_response(return_dict, status=status)
+
+
+@server.PromptServer.instance.routes.post("/shellagent/validate_workflow")
+async def shellagent_validate_workflow(request):
+    data = await request.json()
+    prompt = data["prompt"]
+    validation_report = static_workflow_validation(prompt)
+    return web.json_response(
+        {
+            "success": validation_report["valid"],
+            "validation": validation_report,
+        },
+        status=200 if validation_report["valid"] else 400,
+    )
 
 
 @server.PromptServer.instance.routes.post("/shellagent/inspect_version") # data same as queue prompt, plus workflow_name
